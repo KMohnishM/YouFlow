@@ -1,4 +1,4 @@
-from datetime import date, datetime
+import datetime
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, ConfigDict
 
@@ -19,7 +19,7 @@ class ExpenseCreate(BaseModel):
     amount: float
     category: str
     reason: str
-    date: date
+    date: datetime.date
     tags: List[str] = []
 
 
@@ -27,7 +27,7 @@ class ExpenseUpdate(BaseModel):
     amount: Optional[float] = None
     category: Optional[str] = None
     reason: Optional[str] = None
-    date: Optional[date] = None
+    date: Optional[datetime.date] = None
     tags: Optional[List[str]] = None
 
 
@@ -36,9 +36,9 @@ class ExpenseResponse(BaseModel):
     amount: float
     category: str
     reason: str
-    date: date
+    date: datetime.date
     tags: List[str] = []
-    created_at: Optional[datetime] = None
+    created_at: Optional[datetime.datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -49,7 +49,7 @@ class StockCreate(BaseModel):
     name: str = ""
     buy_price: float
     quantity: float
-    buy_date: date
+    buy_date: datetime.date
     exchange: str = "NSE"
     notes: str = ""
 
@@ -60,7 +60,7 @@ class StockResponse(BaseModel):
     name: str
     buy_price: float
     quantity: float
-    buy_date: date
+    buy_date: datetime.date
     exchange: str
     notes: str
     current_price: float
@@ -86,7 +86,7 @@ class MFCreate(BaseModel):
     scheme_name: str
     buy_nav: float
     units: float
-    buy_date: date
+    buy_date: datetime.date
 
 
 class MFResponse(BaseModel):
@@ -95,7 +95,7 @@ class MFResponse(BaseModel):
     scheme_name: str
     buy_nav: float
     units: float
-    buy_date: date
+    buy_date: datetime.date
     current_nav: float
     current_value: float
     invested: float
@@ -120,7 +120,7 @@ class FDCreate(BaseModel):
     principal: float
     rate: float
     tenure_months: int
-    start_date: date
+    start_date: datetime.date
     fd_number: str = ""
     notes: str = ""
 
@@ -131,11 +131,11 @@ class FDResponse(BaseModel):
     principal: float
     rate: float
     tenure_months: int
-    start_date: date
+    start_date: datetime.date
     fd_number: str
     notes: str
     is_active: bool
-    maturity_date: date
+    maturity_date: datetime.date
     maturity_amount: float
     interest_earned: float
     total_interest: float
