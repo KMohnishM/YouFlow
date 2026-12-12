@@ -1,5 +1,8 @@
+from pathlib import Path
 from typing import Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_ROOT_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -11,9 +14,14 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: str = "changeme123"
 
     model_config = SettingsConfigDict(
-        env_file=(".env", ".env.local"),
+        env_file=(
+            str(_ROOT_DIR / ".env"),
+            str(_ROOT_DIR / ".env.local"),
+            ".env",
+            ".env.local",
+        ),
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
     )
 
 

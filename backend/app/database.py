@@ -63,17 +63,31 @@ def get_db():
 
 def init_db():
     from app.models import Base as ModelsBase, User
-    from app.auth import get_password_hash
+    from app.auth import get_password_hash, verify_password
 
     ModelsBase.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        if not db.query(User).first():
+        target_username = os.environ.get("ADMIN_USERNAME") or settings.ADMIN_USERNAME
+        target_password = os.environ.get("ADMIN_PASSWORD") or settings.ADMIN_PASSWORD
+
+        user = db.query(User).first()
+        if not user:
             user = User(
-                username=settings.ADMIN_USERNAME,
-                password_hash=get_password_hash(settings.ADMIN_PASSWORD)
+                username=target_username,
+                password_hash=get_password_hash(target_password)
             )
             db.add(user)
             db.commit()
+        else:
+            updated = False
+            if user.username != target_username:
+                user.username = target_username
+                updated = True
+            if not verify_password(target_password, user.password_hash):
+                user.password_hash = get_password_hash(target_password)
+                updated = True
+            if updated:
+                db.commit()
     finally:
         db.close()
