@@ -54,6 +54,14 @@ export default function Expenses() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+  const [isSplitMode, setIsSplitMode] = useState(false);
+  const [splitOrderTotal, setSplitOrderTotal] = useState<string>('');
+  const [splitItems, setSplitItems] = useState<
+    Array<{ amount: string; category: string; reason: string }>
+  >([
+    { amount: '', category: CATEGORIES[0], reason: '' },
+    { amount: '', category: 'Utilities', reason: '' },
+  ]);
 
   // Form Fields
   const [formAmount, setFormAmount] = useState<string>('');
@@ -102,6 +110,12 @@ export default function Expenses() {
   // Open modal for new expense
   const handleOpenAdd = () => {
     setEditingExpense(null);
+    setIsSplitMode(false);
+    setSplitOrderTotal('');
+    setSplitItems([
+      { amount: '', category: CATEGORIES[0], reason: '' },
+      { amount: '', category: 'Utilities', reason: '' },
+    ]);
     setFormAmount('');
     setFormCategory(CATEGORIES[0]);
     setFormReason('');
@@ -113,6 +127,7 @@ export default function Expenses() {
   // Open modal for editing
   const handleOpenEdit = (expense: Expense) => {
     setEditingExpense(expense);
+    setIsSplitMode(false);
     setFormAmount(expense.amount.toString());
     setFormCategory(expense.category);
     setFormReason(expense.reason);
@@ -121,18 +136,76 @@ export default function Expenses() {
     setIsModalOpen(true);
   };
 
+  const splitSum = useMemo(
+    () =>
+      splitItems.reduce((acc, item) => {
+        const val = parseFloat(item.amount);
+        return acc + (isNaN(val) || val <= 0 ? 0 : val);
+      }, 0),
+    [splitItems]
+  );
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const tagsArray = formTags
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean);
+
+    if (!editingExpense && isSplitMode) {
+      const validRows = splitItems.map((it) => ({
+        amount: parseFloat(it.amount),
+        category: it.category,
+        reason: it.reason.trim(),
+      }));
+      if (validRows.some((r) => isNaN(r.amount) || r.amount <= 0 || !r.reason)) {
+        alert('Please enter a valid positive amount and description for each split item.');
+        return;
+      }
+      const orderTotalNum = parseFloat(splitOrderTotal);
+      if (
+        splitOrderTotal.trim() &&
+        !isNaN(orderTotalNum) &&
+        Math.abs(orderTotalNum - splitSum) > 0.01
+      ) {
+        alert(
+          `Split items total (${formatINR(splitSum)}) does not match Order Total (${formatINR(orderTotalNum)}).`
+        );
+        return;
+      }
+
+      const finalTags = tagsArray.includes('split-order')
+        ? tagsArray
+        : [...tagsArray, 'split-order'];
+
+      setSubmitting(true);
+      try {
+        await Promise.all(
+          validRows.map((row) =>
+            createExpense({
+              amount: row.amount,
+              category: row.category,
+              reason: row.reason,
+              date: formDate,
+              tags: finalTags,
+            })
+          )
+        );
+        setIsModalOpen(false);
+        fetchExpensesList();
+      } catch (err: any) {
+        alert(err.response?.data?.detail || 'Failed to save split expenses');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     const amountNum = parseFloat(formAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
       alert('Please enter a valid positive amount.');
       return;
     }
-
-    const tagsArray = formTags
-      .split(',')
-      .map(t => t.trim())
-      .filter(Boolean);
 
     setSubmitting(true);
     try {
@@ -406,72 +479,249 @@ export default function Expenses() {
       <Modal
         open={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingExpense ? 'Edit Expense' : 'Add New Expense'}
+        title={editingExpense ? 'Edit Expense' : isSplitMode ? 'Split Order Expense' : 'Add New Expense'}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="label">Amount (₹) *</label>
-            <input
-              type="number"
-              step="any"
-              min="0.01"
-              required
-              placeholder="e.g. 450"
-              value={formAmount}
-              onChange={(e) => setFormAmount(e.target.value)}
-              className="input-field"
-              autoFocus
-            />
-          </div>
+          {!editingExpense && (
+            <div className="flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/60">
+              <button
+                type="button"
+                onClick={() => setIsSplitMode(false)}
+                className={clsx(
+                  'flex-1 py-1.5 text-xs font-medium rounded-lg transition-all',
+                  !isSplitMode
+                    ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400'
+                )}
+              >
+                Single Expense
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSplitMode(true)}
+                className={clsx(
+                  'flex-1 py-1.5 text-xs font-medium rounded-lg transition-all',
+                  isSplitMode
+                    ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400'
+                )}
+              >
+                Split Order (Multi-Category)
+              </button>
+            </div>
+          )}
 
-          <div>
-            <label className="label">Category *</label>
-            <select
-              value={formCategory}
-              onChange={(e) => setFormCategory(e.target.value)}
-              className="input-field"
-            >
-              {CATEGORIES.map(cat => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
+          {!editingExpense && isSplitMode ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Order Total (Optional ₹)</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0.01"
+                    placeholder="e.g. 1800"
+                    value={splitOrderTotal}
+                    onChange={(e) => setSplitOrderTotal(e.target.value)}
+                    className="input-field"
+                  />
+                </div>
+                <div>
+                  <label className="label">Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={formDate}
+                    onChange={(e) => setFormDate(e.target.value)}
+                    className="input-field"
+                  />
+                </div>
+              </div>
 
-          <div>
-            <label className="label">Reason / Description *</label>
-            <textarea
-              required
-              rows={3}
-              placeholder="Why did you spend this? (e.g., Grocery shopping at Supermarket)"
-              value={formReason}
-              onChange={(e) => setFormReason(e.target.value)}
-              className="input-field resize-none"
-            />
-          </div>
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {splitItems.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Item #{idx + 1}
+                      </span>
+                      {splitItems.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSplitItems((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="text-gray-400 hover:text-rose-500"
+                          title="Remove item"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        step="any"
+                        min="0.01"
+                        required
+                        placeholder="Amount (₹)"
+                        value={item.amount}
+                        onChange={(e) =>
+                          setSplitItems((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, amount: e.target.value } : row
+                            )
+                          )
+                        }
+                        className="input-field text-sm"
+                      />
+                      <select
+                        value={item.category}
+                        onChange={(e) =>
+                          setSplitItems((prev) =>
+                            prev.map((row, i) =>
+                              i === idx ? { ...row, category: e.target.value } : row
+                            )
+                          )
+                        }
+                        className="input-field text-sm"
+                      >
+                        {CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Item description (e.g., Trimmer, USB-C Charger)"
+                      value={item.reason}
+                      onChange={(e) =>
+                        setSplitItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, reason: e.target.value } : row
+                          )
+                        )
+                      }
+                      className="input-field text-sm"
+                    />
+                  </div>
+                ))}
+              </div>
 
-          <div>
-            <label className="label">Date *</label>
-            <input
-              type="date"
-              required
-              value={formDate}
-              onChange={(e) => setFormDate(e.target.value)}
-              className="input-field"
-            />
-          </div>
+              <div className="flex items-center justify-between text-xs pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSplitItems((prev) => [
+                      ...prev,
+                      { amount: '', category: CATEGORIES[0], reason: '' },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-medium hover:underline"
+                >
+                  <Plus size={14} /> Add Another Item
+                </button>
+                <span className="font-medium text-gray-600 dark:text-gray-300">
+                  Split sum: {formatINR(splitSum)}
+                  {splitOrderTotal.trim() && !isNaN(parseFloat(splitOrderTotal)) && (
+                    <span
+                      className={clsx(
+                        'ml-1.5',
+                        Math.abs(parseFloat(splitOrderTotal) - splitSum) <= 0.01
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      )}
+                    >
+                      (Diff: {formatINR(parseFloat(splitOrderTotal) - splitSum)})
+                    </span>
+                  )}
+                </span>
+              </div>
 
-          <div>
-            <label className="label">Tags (Optional)</label>
-            <input
-              type="text"
-              placeholder="e.g. essential, family, dinner (comma separated)"
-              value={formTags}
-              onChange={(e) => setFormTags(e.target.value)}
-              className="input-field"
-            />
-          </div>
+              <div>
+                <label className="label">Order / Shared Tag (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. amazon-order, blinkit"
+                  value={formTags}
+                  onChange={(e) => setFormTags(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+            </div>
+          ) : (
+            <>
+              <div>
+                <label className="label">Amount (₹) *</label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  required
+                  placeholder="e.g. 450"
+                  value={formAmount}
+                  onChange={(e) => setFormAmount(e.target.value)}
+                  className="input-field"
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="label">Category *</label>
+                <select
+                  value={formCategory}
+                  onChange={(e) => setFormCategory(e.target.value)}
+                  className="input-field"
+                >
+                  {CATEGORIES.map(cat => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="label">Reason / Description *</label>
+                <textarea
+                  required
+                  rows={3}
+                  placeholder="Why did you spend this? (e.g., Grocery shopping at Supermarket)"
+                  value={formReason}
+                  onChange={(e) => setFormReason(e.target.value)}
+                  className="input-field resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="label">Date *</label>
+                <input
+                  type="date"
+                  required
+                  value={formDate}
+                  onChange={(e) => setFormDate(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+
+              <div>
+                <label className="label">Tags (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. essential, family, dinner (comma separated)"
+                  value={formTags}
+                  onChange={(e) => setFormTags(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+            </>
+          )}
 
           <div className="flex items-center justify-end gap-3 pt-3">
             <button
@@ -486,7 +736,13 @@ export default function Expenses() {
               disabled={submitting}
               className="btn-primary text-sm"
             >
-              {submitting ? 'Saving...' : editingExpense ? 'Update Expense' : 'Add Expense'}
+              {submitting
+                ? 'Saving...'
+                : editingExpense
+                ? 'Update Expense'
+                : isSplitMode
+                ? `Add ${splitItems.length} Split Expenses`
+                : 'Add Expense'}
             </button>
           </div>
         </form>
