@@ -13,7 +13,8 @@ import {
   X,
   Check,
   ChevronDown,
-  Layers
+  Layers,
+  ArrowUpDown
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import { getExpenses, createExpense, updateExpense, deleteExpense } from '../api/expenses';
@@ -64,6 +65,7 @@ export default function Expenses() {
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth());
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc'>('date_desc');
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -291,9 +293,6 @@ export default function Expenses() {
 
   const displayRows = useMemo(() => {
     const shouldGroup = groupByOrder && selectedCategory === 'All';
-    if (!shouldGroup) {
-      return filteredExpenses.map((exp) => ({ kind: 'single' as const, expense: exp }));
-    }
 
     type RowItem =
       | { kind: 'single'; expense: Expense }
@@ -307,45 +306,61 @@ export default function Expenses() {
           categories: string[];
         };
 
-    const rows: RowItem[] = [];
-    const orderIndex = new Map<string, number>();
+    let rows: RowItem[];
 
-    for (const exp of filteredExpenses) {
-      const order = parseOrderTag(exp.tags);
-      if (!order) {
-        rows.push({ kind: 'single', expense: exp });
-        continue;
-      }
-      const existingIdx = orderIndex.get(order.key);
-      if (existingIdx === undefined) {
-        orderIndex.set(order.key, rows.length);
-        rows.push({
-          kind: 'order',
-          key: order.key,
-          name: order.name,
-          date: exp.date,
-          total: exp.amount,
-          items: [exp],
-          categories: [exp.category],
-        });
-      } else {
-        const grp = rows[existingIdx];
-        if (grp.kind === 'order') {
-          grp.total += exp.amount;
-          grp.items.push(exp);
-          if (!grp.categories.includes(exp.category)) {
-            grp.categories.push(exp.category);
+    if (!shouldGroup) {
+      rows = filteredExpenses.map((exp) => ({ kind: 'single' as const, expense: exp }));
+    } else {
+      const grouped: RowItem[] = [];
+      const orderIndex = new Map<string, number>();
+
+      for (const exp of filteredExpenses) {
+        const order = parseOrderTag(exp.tags);
+        if (!order) {
+          grouped.push({ kind: 'single', expense: exp });
+          continue;
+        }
+        const existingIdx = orderIndex.get(order.key);
+        if (existingIdx === undefined) {
+          orderIndex.set(order.key, grouped.length);
+          grouped.push({
+            kind: 'order',
+            key: order.key,
+            name: order.name,
+            date: exp.date,
+            total: exp.amount,
+            items: [exp],
+            categories: [exp.category],
+          });
+        } else {
+          const grp = grouped[existingIdx];
+          if (grp.kind === 'order') {
+            grp.total += exp.amount;
+            grp.items.push(exp);
+            if (!grp.categories.includes(exp.category)) {
+              grp.categories.push(exp.category);
+            }
           }
         }
       }
+
+      rows = grouped.map((r) =>
+        r.kind === 'order' && r.items.length === 1
+          ? { kind: 'single' as const, expense: r.items[0] }
+          : r
+      );
     }
 
-    return rows.map((r) =>
-      r.kind === 'order' && r.items.length === 1
-        ? { kind: 'single' as const, expense: r.items[0] }
-        : r
-    );
-  }, [filteredExpenses, groupByOrder, selectedCategory]);
+    const rowAmount = (r: RowItem) => (r.kind === 'order' ? r.total : r.expense.amount);
+    const rowDate = (r: RowItem) => (r.kind === 'order' ? r.date : r.expense.date);
+
+    return [...rows].sort((a, b) => {
+      if (sortBy === 'amount_desc') return rowAmount(b) - rowAmount(a);
+      if (sortBy === 'amount_asc') return rowAmount(a) - rowAmount(b);
+      if (sortBy === 'date_asc') return rowDate(a).localeCompare(rowDate(b));
+      return rowDate(b).localeCompare(rowDate(a));
+    });
+  }, [filteredExpenses, groupByOrder, selectedCategory, sortBy]);
 
   return (
     <div className="space-y-6">
@@ -406,7 +421,7 @@ export default function Expenses() {
 
       {/* Search & Filter Bar */}
       <div className="space-y-3">
-        {/* Search & View Toggle */}
+        {/* Search, Sort & View Toggle */}
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1 min-w-0">
             <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -418,34 +433,50 @@ export default function Expenses() {
               className="input-field pl-10"
             />
           </div>
-          {selectedCategory === 'All' && (
-            <div className="inline-flex p-1 rounded-xl glass-card self-start sm:self-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => setGroupByOrder(true)}
-                className={clsx(
-                  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                  groupByOrder
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'
-                )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-card text-xs font-medium text-gray-600 dark:text-gray-300">
+              <ArrowUpDown size={14} className="text-indigo-500" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="bg-transparent focus:outline-none cursor-pointer"
+                aria-label="Sort expenses"
               >
-                <Layers size={14} /> Group Orders
-              </button>
-              <button
-                type="button"
-                onClick={() => setGroupByOrder(false)}
-                className={clsx(
-                  'px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                  !groupByOrder
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'
-                )}
-              >
-                All Items
-              </button>
+                <option value="date_desc" className="dark:bg-slate-800">Newest First</option>
+                <option value="date_asc" className="dark:bg-slate-800">Oldest First</option>
+                <option value="amount_desc" className="dark:bg-slate-800">Highest Value (₹)</option>
+                <option value="amount_asc" className="dark:bg-slate-800">Lowest Value (₹)</option>
+              </select>
             </div>
-          )}
+            {selectedCategory === 'All' && (
+              <div className="inline-flex p-1 rounded-xl glass-card">
+                <button
+                  type="button"
+                  onClick={() => setGroupByOrder(true)}
+                  className={clsx(
+                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                    groupByOrder
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'
+                  )}
+                >
+                  <Layers size={14} /> Group Orders
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGroupByOrder(false)}
+                  className={clsx(
+                    'px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                    !groupByOrder
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'
+                  )}
+                >
+                  All Items
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Category Pills */}
