@@ -11,7 +11,9 @@ import {
   AlertCircle,
   Receipt,
   X,
-  Check
+  Check,
+  ChevronDown,
+  Layers
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import { getExpenses, createExpense, updateExpense, deleteExpense } from '../api/expenses';
@@ -41,6 +43,23 @@ const CATEGORY_COLORS: Record<string, string> = {
   'Other': 'bg-slate-100 text-slate-700 dark:bg-slate-700/30 dark:text-slate-400 border-slate-200/50',
 };
 
+const ORDER_TAG_PREFIX = 'order:';
+
+function parseOrderTag(tags?: string[]): { key: string; name: string } | null {
+  if (!tags) return null;
+  const raw = tags.find((t) => t.startsWith(ORDER_TAG_PREFIX));
+  if (!raw) return null;
+  const body = raw.slice(ORDER_TAG_PREFIX.length);
+  const hashIdx = body.lastIndexOf('#');
+  const name = hashIdx > 0 ? body.slice(0, hashIdx) : body;
+  return { key: raw, name: name || 'Order' };
+}
+
+function visibleTags(tags?: string[]): string[] {
+  if (!tags) return [];
+  return tags.filter((t) => !t.startsWith(ORDER_TAG_PREFIX) && t !== 'split-order');
+}
+
 export default function Expenses() {
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth());
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -55,7 +74,10 @@ export default function Expenses() {
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
   const [isSplitMode, setIsSplitMode] = useState(false);
+  const [splitOrderName, setSplitOrderName] = useState<string>('');
   const [splitOrderTotal, setSplitOrderTotal] = useState<string>('');
+  const [groupByOrder, setGroupByOrder] = useState<boolean>(true);
+  const [expandedOrders, setExpandedOrders] = useState<Record<string, boolean>>({});
   const [splitItems, setSplitItems] = useState<
     Array<{ amount: string; category: string; reason: string }>
   >([
@@ -111,6 +133,7 @@ export default function Expenses() {
   const handleOpenAdd = () => {
     setEditingExpense(null);
     setIsSplitMode(false);
+    setSplitOrderName('');
     setSplitOrderTotal('');
     setSplitItems([
       { amount: '', category: CATEGORIES[0], reason: '' },
@@ -153,6 +176,10 @@ export default function Expenses() {
       .filter(Boolean);
 
     if (!editingExpense && isSplitMode) {
+      if (!splitOrderName.trim()) {
+        alert('Please enter an Order Name (e.g., Amazon, Blinkit).');
+        return;
+      }
       const validRows = splitItems.map((it) => ({
         amount: parseFloat(it.amount),
         category: it.category,
@@ -174,9 +201,10 @@ export default function Expenses() {
         return;
       }
 
-      const finalTags = tagsArray.includes('split-order')
-        ? tagsArray
-        : [...tagsArray, 'split-order'];
+      const orderGroupTag = `${ORDER_TAG_PREFIX}${splitOrderName.trim()}#${Math.random()
+        .toString(36)
+        .slice(2, 7)}`;
+      const finalTags = [...tagsArray.filter((t) => !t.startsWith(ORDER_TAG_PREFIX)), orderGroupTag];
 
       setSubmitting(true);
       try {
@@ -261,6 +289,64 @@ export default function Expenses() {
     return filteredExpenses.reduce((sum, exp) => sum + exp.amount, 0);
   }, [filteredExpenses]);
 
+  const displayRows = useMemo(() => {
+    const shouldGroup = groupByOrder && selectedCategory === 'All';
+    if (!shouldGroup) {
+      return filteredExpenses.map((exp) => ({ kind: 'single' as const, expense: exp }));
+    }
+
+    type RowItem =
+      | { kind: 'single'; expense: Expense }
+      | {
+          kind: 'order';
+          key: string;
+          name: string;
+          date: string;
+          total: number;
+          items: Expense[];
+          categories: string[];
+        };
+
+    const rows: RowItem[] = [];
+    const orderIndex = new Map<string, number>();
+
+    for (const exp of filteredExpenses) {
+      const order = parseOrderTag(exp.tags);
+      if (!order) {
+        rows.push({ kind: 'single', expense: exp });
+        continue;
+      }
+      const existingIdx = orderIndex.get(order.key);
+      if (existingIdx === undefined) {
+        orderIndex.set(order.key, rows.length);
+        rows.push({
+          kind: 'order',
+          key: order.key,
+          name: order.name,
+          date: exp.date,
+          total: exp.amount,
+          items: [exp],
+          categories: [exp.category],
+        });
+      } else {
+        const grp = rows[existingIdx];
+        if (grp.kind === 'order') {
+          grp.total += exp.amount;
+          grp.items.push(exp);
+          if (!grp.categories.includes(exp.category)) {
+            grp.categories.push(exp.category);
+          }
+        }
+      }
+    }
+
+    return rows.map((r) =>
+      r.kind === 'order' && r.items.length === 1
+        ? { kind: 'single' as const, expense: r.items[0] }
+        : r
+    );
+  }, [filteredExpenses, groupByOrder, selectedCategory]);
+
   return (
     <div className="space-y-6">
       {/* Header & Controls */}
@@ -320,16 +406,46 @@ export default function Expenses() {
 
       {/* Search & Filter Bar */}
       <div className="space-y-3">
-        {/* Search */}
-        <div className="relative">
-          <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search expenses by reason or tag..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="input-field pl-10"
-          />
+        {/* Search & View Toggle */}
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1 min-w-0">
+            <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search expenses by reason, order, or tag..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="input-field pl-10"
+            />
+          </div>
+          {selectedCategory === 'All' && (
+            <div className="inline-flex p-1 rounded-xl glass-card self-start sm:self-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => setGroupByOrder(true)}
+                className={clsx(
+                  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                  groupByOrder
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'
+                )}
+              >
+                <Layers size={14} /> Group Orders
+              </button>
+              <button
+                type="button"
+                onClick={() => setGroupByOrder(false)}
+                className={clsx(
+                  'px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                  !groupByOrder
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'
+                )}
+              >
+                All Items
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Category Pills */}
@@ -391,9 +507,127 @@ export default function Expenses() {
           </div>
         ) : (
           <div className="divide-y divide-gray-100/80 dark:divide-slate-700/50">
-            {filteredExpenses.map(expense => {
+            {displayRows.map((row) => {
+              if (row.kind === 'order') {
+                const isExpanded = Boolean(expandedOrders[row.key]);
+                return (
+                  <div key={row.key} className="transition-colors">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedOrders((prev) => ({ ...prev, [row.key]: !isExpanded }))
+                      }
+                      className="w-full text-left p-4 sm:px-6 hover:bg-white/40 dark:hover:bg-slate-700/30 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span className="mt-0.5 p-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 shrink-0">
+                          {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                              {row.name}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300">
+                              {row.items.length} items
+                            </span>
+                            {row.categories.map((cat) => (
+                              <span
+                                key={cat}
+                                className={clsx(
+                                  'px-2 py-0.5 rounded-md text-[11px] font-medium border',
+                                  CATEGORY_COLORS[cat] || CATEGORY_COLORS['Other']
+                                )}
+                              >
+                                {cat}
+                              </span>
+                            ))}
+                          </div>
+                          <p className="text-xs text-gray-400 mt-1">{formatDate(row.date)}</p>
+                        </div>
+                      </div>
+                      <span className="text-lg font-bold text-rose-600 dark:text-rose-400 shrink-0 self-end sm:self-center">
+                        -{formatINR(row.total)}
+                      </span>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="bg-slate-50/70 dark:bg-slate-800/40 divide-y divide-gray-100/70 dark:divide-slate-700/40 border-t border-gray-100 dark:border-slate-700/50">
+                        {row.items.map((expense) => {
+                          const badgeClass = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Other'];
+                          const isDeleting = deleteConfirmId === expense.id;
+                          return (
+                            <div
+                              key={expense.id}
+                              className="py-3 px-6 sm:pl-14 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span
+                                  className={clsx(
+                                    'px-2 py-0.5 rounded-lg text-[11px] font-medium border shrink-0',
+                                    badgeClass
+                                  )}
+                                >
+                                  {expense.category}
+                                </span>
+                                <span className="text-sm text-gray-700 dark:text-gray-200 truncate">
+                                  {expense.reason}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                                <span className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+                                  -{formatINR(expense.amount)}
+                                </span>
+                                {isDeleting ? (
+                                  <div className="flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950/40 p-1 rounded-xl border border-rose-200 dark:border-rose-900">
+                                    <button
+                                      onClick={() => handleDelete(expense.id)}
+                                      className="p-1 rounded-lg bg-rose-500 text-white hover:bg-rose-600"
+                                      title="Confirm Delete"
+                                    >
+                                      <Check size={13} />
+                                    </button>
+                                    <button
+                                      onClick={() => setDeleteConfirmId(null)}
+                                      className="p-1 rounded-lg bg-gray-200 dark:bg-slate-700 text-gray-600 dark:text-gray-300"
+                                      title="Cancel"
+                                    >
+                                      <X size={13} />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      onClick={() => handleOpenEdit(expense)}
+                                      className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600"
+                                      title="Edit Item"
+                                    >
+                                      <Edit2 size={14} />
+                                    </button>
+                                    <button
+                                      onClick={() => setDeleteConfirmId(expense.id)}
+                                      className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600"
+                                      title="Delete Item"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              const expense = row.expense;
               const badgeClass = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Other'];
               const isDeleting = deleteConfirmId === expense.id;
+              const orderMeta = parseOrderTag(expense.tags);
+              const cleanTags = visibleTags(expense.tags);
 
               return (
                 <div
@@ -406,17 +640,24 @@ export default function Expenses() {
                       {expense.category}
                     </span>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-gray-800 dark:text-gray-100 break-words">
-                        {expense.reason || 'Expense'}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-gray-800 dark:text-gray-100 break-words">
+                          {expense.reason || 'Expense'}
+                        </p>
+                        {orderMeta && (
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300">
+                            {orderMeta.name}
+                          </span>
+                        )}
+                      </div>
                       <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-gray-400">
                         <span>{formatDate(expense.date)}</span>
-                        {expense.tags && expense.tags.length > 0 && (
+                        {cleanTags.length > 0 && (
                           <>
                             <span>•</span>
                             <div className="flex items-center gap-1">
                               <Tag size={12} />
-                              <span>{expense.tags.join(', ')}</span>
+                              <span>{cleanTags.join(', ')}</span>
                             </div>
                           </>
                         )}
@@ -513,6 +754,18 @@ export default function Expenses() {
 
           {!editingExpense && isSplitMode ? (
             <div className="space-y-3">
+              <div>
+                <label className="label">Order Name / Merchant *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Amazon, Blinkit, Zepto"
+                  value={splitOrderName}
+                  onChange={(e) => setSplitOrderName(e.target.value)}
+                  className="input-field"
+                  autoFocus
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="label">Order Total (Optional ₹)</label>
