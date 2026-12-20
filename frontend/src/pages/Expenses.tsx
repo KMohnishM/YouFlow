@@ -13,7 +13,6 @@ import {
   X,
   Check,
   ChevronDown,
-  Layers,
   ArrowUpDown
 } from 'lucide-react';
 import Modal from '../components/Modal';
@@ -78,7 +77,6 @@ export default function Expenses() {
   const [isSplitMode, setIsSplitMode] = useState(false);
   const [splitOrderName, setSplitOrderName] = useState<string>('');
   const [splitOrderTotal, setSplitOrderTotal] = useState<string>('');
-  const [groupByOrder, setGroupByOrder] = useState<boolean>(true);
   const [expandedOrders, setExpandedOrders] = useState<Record<string, boolean>>({});
   const [splitItems, setSplitItems] = useState<
     Array<{ amount: string; category: string; reason: string }>
@@ -292,7 +290,7 @@ export default function Expenses() {
   }, [filteredExpenses]);
 
   const displayRows = useMemo(() => {
-    const shouldGroup = groupByOrder && selectedCategory === 'All';
+    const shouldGroup = selectedCategory === 'All';
 
     type RowItem =
       | { kind: 'single'; expense: Expense }
@@ -360,7 +358,7 @@ export default function Expenses() {
       if (sortBy === 'date_asc') return rowDate(a).localeCompare(rowDate(b));
       return rowDate(b).localeCompare(rowDate(a));
     });
-  }, [filteredExpenses, groupByOrder, selectedCategory, sortBy]);
+  }, [filteredExpenses, selectedCategory, sortBy]);
 
   return (
     <div className="space-y-6">
@@ -421,7 +419,7 @@ export default function Expenses() {
 
       {/* Search & Filter Bar */}
       <div className="space-y-3">
-        {/* Search, Sort & View Toggle */}
+        {/* Search & Sort Pills */}
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1 min-w-0">
             <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -433,49 +431,30 @@ export default function Expenses() {
               className="input-field pl-10"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-card text-xs font-medium text-gray-600 dark:text-gray-300">
-              <ArrowUpDown size={14} className="text-indigo-500" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="bg-transparent focus:outline-none cursor-pointer"
-                aria-label="Sort expenses"
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl glass-card self-start sm:self-auto shrink-0 overflow-x-auto max-w-full">
+            <ArrowUpDown size={13} className="text-indigo-500 ml-2 mr-1 shrink-0" />
+            {(
+              [
+                { id: 'date_desc', label: 'Newest' },
+                { id: 'date_asc', label: 'Oldest' },
+                { id: 'amount_desc', label: '₹ High' },
+                { id: 'amount_asc', label: '₹ Low' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSortBy(opt.id)}
+                className={clsx(
+                  'px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all',
+                  sortBy === opt.id
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                )}
               >
-                <option value="date_desc" className="dark:bg-slate-800">Newest First</option>
-                <option value="date_asc" className="dark:bg-slate-800">Oldest First</option>
-                <option value="amount_desc" className="dark:bg-slate-800">Highest Value (₹)</option>
-                <option value="amount_asc" className="dark:bg-slate-800">Lowest Value (₹)</option>
-              </select>
-            </div>
-            {selectedCategory === 'All' && (
-              <div className="inline-flex p-1 rounded-xl glass-card">
-                <button
-                  type="button"
-                  onClick={() => setGroupByOrder(true)}
-                  className={clsx(
-                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                    groupByOrder
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'
-                  )}
-                >
-                  <Layers size={14} /> Group Orders
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGroupByOrder(false)}
-                  className={clsx(
-                    'px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                    !groupByOrder
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'
-                  )}
-                >
-                  All Items
-                </button>
-              </div>
-            )}
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 
