@@ -877,19 +877,50 @@ export default function Expenses() {
                 ))}
               </div>
 
-              <div className="flex items-center justify-between text-xs pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSplitItems((prev) => [
-                      ...prev,
-                      { amount: '', category: CATEGORIES[0], reason: '' },
-                    ])
-                  }
-                  className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-medium hover:underline"
-                >
-                  <Plus size={14} /> Add Another Item
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSplitItems((prev) => [
+                        ...prev,
+                        { amount: '', category: CATEGORIES[0], reason: '' },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-medium hover:underline"
+                  >
+                    <Plus size={14} /> Add Another Item
+                  </button>
+                  {splitOrderTotal.trim() &&
+                    !isNaN(parseFloat(splitOrderTotal)) &&
+                    parseFloat(splitOrderTotal) - splitSum > 0.005 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const diff = parseFloat(splitOrderTotal) - splitSum;
+                          const amtStr = Number(diff.toFixed(2)).toString();
+                          setSplitItems((prev) => {
+                            const emptyIdx = prev.findIndex(
+                              (r) => !r.amount.trim() && !r.reason.trim()
+                            );
+                            const taxRow = {
+                              amount: amtStr,
+                              category: 'Other',
+                              reason: 'Tax & Fees',
+                            };
+                            if (emptyIdx !== -1) {
+                              return prev.map((r, i) => (i === emptyIdx ? taxRow : r));
+                            }
+                            return [...prev, taxRow];
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700/50 font-medium hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors"
+                      >
+                        <Plus size={12} /> Tax / Fees (
+                        {formatINR(parseFloat(splitOrderTotal) - splitSum)})
+                      </button>
+                    )}
+                </div>
                 <span className="font-medium text-gray-600 dark:text-gray-300">
                   Split sum: {formatINR(splitSum)}
                   {splitOrderTotal.trim() && !isNaN(parseFloat(splitOrderTotal)) && (
